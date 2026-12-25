@@ -45,6 +45,8 @@ mod imp {
         #[template_child]
         pub(super) delay_row: TemplateChild<adw::SpinRow>,
         #[template_child]
+        pub(super) hide_recording_dialog_check: TemplateChild<gtk::CheckButton>,
+        #[template_child]
         pub(super) file_chooser_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) profile_row: TemplateChild<adw::ComboRow>,
@@ -97,6 +99,9 @@ mod imp {
             let settings = obj.settings();
             settings
                 .bind_record_delay(&self.delay_row.get(), "value")
+                .build();
+            settings
+                .bind_hide_recording_dialog(&self.hide_recording_dialog_check.get(), "active")
                 .build();
             settings.connect_saving_location_changed(clone!(
                 #[weak]

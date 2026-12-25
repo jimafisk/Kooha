@@ -48,6 +48,19 @@ The main features of Kooha include the following:
 * 🛠️ Configurable saving location, pointer visibility, frame rate, and delay
 * 🚀 Experimental hardware-accelerated encoding
 
+### Hide recording dialog
+
+In **Preferences**, enable **Hide recording dialog** to keep the recording timer
+visible on your screen without showing it in the recording:
+
+* On KDE Plasma (Wayland, unsandboxed), Kooha uses compositor window exclusion so
+  the full selected desktop is recorded live without the dialog.
+* On other setups (such as GNOME Wayland, X11, or sandboxed environments where
+  compositor window exclusion is unavailable), Kooha asks you to pick a window in
+  the screen-cast portal dialog and records that window — overlapping timer
+  windows are not part of a window's captured content, while the timer remains
+  visible on screen.
+
 ## 😕 It Doesn't Work
 
 There are many possibilities on why it may not be working. You may not have

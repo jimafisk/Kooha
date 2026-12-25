@@ -20,7 +20,9 @@ adw = { package = "libadwaita", version = "0.9", features = ["v1_9"] }
 anyhow = "1.0.59"
 futures-channel = "0.3.19"
 futures-util = { version = "0.3", default-features = false }
-gdk-wayland = { package = "gdk4-wayland", version = "0.11" }
+gdk-wayland = { package = "gdk4-wayland", version = "0.11", features = [
+    "wayland_crate",
+] }
 gdk-x11 = { package = "gdk4-x11", version = "0.11" }
 gettext-rs = { version = "0.7.0", features = ["gettext-system"] }
 gsettings-macro = "0.2"
@@ -39,3 +41,6 @@ serde_yaml = "0.9.31"
 serde = { version = "1.0.196", features = ["derive"] }
 tracing = "0.1.36"
 tracing-subscriber = "0.3.15"
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-scanner = "0.31"

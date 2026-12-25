@@ -21,6 +21,7 @@ use crate::{
     application::Application,
     area_selector::AreaSelector,
     cancelled::Cancelled,
+    capture_exclusion,
     experimental::Feature,
     help::ContextWithHelp,
     i18n::gettext_f,
@@ -88,6 +89,7 @@ mod imp {
 
         pub(super) timer: RefCell<Option<Timer>>,
         pub(super) session: RefCell<Option<Session>>,
+        pub(super) exclusion: RefCell<Option<capture_exclusion::KwinExclusion>>,
         pub(super) duration_source_id: RefCell<Option<glib::SourceId>>,
         pub(super) pipeline: OnceCell<gst::Pipeline>,
         pub(super) bus_watch_guard: RefCell<Option<BusWatchGuard>>,
@@ -162,23 +164,55 @@ impl Recording {
         let imp = self.imp();
         let profile = settings.profile().context(NoProfileError)?;
 
+        let mut kwin_exclusion = None;
+
+        if settings.hide_recording_dialog()
+            && let Some(parent_window) = parent
+        {
+            let is_wayland = gtk::prelude::NativeExt::surface(parent_window.as_ref())
+                .is_some_and(|s| s.downcast_ref::<gdk_wayland::WaylandToplevel>().is_some());
+            if is_wayland {
+                kwin_exclusion = capture_exclusion::KwinExclusion::enable(parent_window).await;
+            }
+        }
+
+        // Without compositor window exclusion, record a portal-selected window so
+        // overlapping timer windows stay visible on screen but out of the recording.
+        let window_capture_fallback = settings.hide_recording_dialog() && kwin_exclusion.is_none();
+        imp.exclusion.replace(kwin_exclusion);
+
         // Setup screencast session
-        let restore_token = settings.screencast_restore_token();
-        settings.reset_screencast_restore_token();
-        let (screencast_session, streams, restore_token, fd) = new_screencast_session(
+        let source_type = if window_capture_fallback {
+            SourceType::WINDOW
+        } else if Feature::WindowRecording.is_enabled() {
+            SourceType::MONITOR | SourceType::WINDOW
+        } else {
+            SourceType::MONITOR
+        };
+        let is_multiple_sources =
+            !window_capture_fallback && Feature::MultipleVideoSources.is_enabled();
+        let restore_token = if window_capture_fallback {
+            None
+        } else {
+            let token = settings.screencast_restore_token();
+            settings.reset_screencast_restore_token();
+            Some(token)
+        };
+
+        let (screencast_session, streams, session_restore_token, fd) = new_screencast_session(
             if settings.show_pointer() {
                 CursorMode::EMBEDDED
             } else {
                 CursorMode::HIDDEN
             },
-            if Feature::WindowRecording.is_enabled() {
-                SourceType::MONITOR | SourceType::WINDOW
+            source_type,
+            is_multiple_sources,
+            restore_token.as_deref(),
+            if window_capture_fallback {
+                PersistMode::None
             } else {
-                SourceType::MONITOR
+                PersistMode::Persistent
             },
-            Feature::MultipleVideoSources.is_enabled(),
-            Some(&restore_token),
-            PersistMode::Persistent,
             parent,
         )
         .await
@@ -194,7 +228,9 @@ impl Recording {
         })?;
 
         imp.session.replace(Some(screencast_session));
-        settings.set_screencast_restore_token(&restore_token.unwrap_or_default());
+        if !window_capture_fallback {
+            settings.set_screencast_restore_token(&session_restore_token.unwrap_or_default());
+        }
 
         let file_path = new_recording_path(&settings.saving_location(), profile.file_extension());
         imp.file.set(gio::File::for_path(&file_path)).unwrap();
@@ -209,8 +245,8 @@ impl Recording {
             streams.clone(),
         );
 
-        // Select area
-        if settings.capture_mode() == CaptureMode::Selection {
+        // Select area (skipped for window capture fallback, which records the portal-selected window)
+        if !window_capture_fallback && settings.capture_mode() == CaptureMode::Selection {
             let data = AreaSelector::select(raw_fd, &streams, &Application::get().window()).await?;
             pipeline_builder.select_area_data(data);
         }
@@ -418,6 +454,8 @@ impl Recording {
 
     /// Closes session on the background
     fn close_session(&self) {
+        self.imp().exclusion.take();
+
         if let Some(session) = self.imp().session.take() {
             glib::spawn_future_local(async move {
                 if let Err(err) = session.close().await {
